@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({
+  activeGlobal: null as string | null,
   closeShortcut: undefined as (() => boolean) | undefined,
   selection: undefined as ((id: string | null) => void) | undefined,
   visibility: undefined as ((value: { visible: boolean }) => void) | undefined,
@@ -24,10 +25,12 @@ vi.mock('@/features/right-sidebar/globalTabs', () => ({
     { id: 'legacy-panel', kind: 'plugin-view', state: { instanceId: 'legacy', view: 'panel' } },
   ],
   findGlobalTab: () => undefined,
-  getActiveGlobalTabId: () => null,
-  isGlobalTabDisplayedHere: () => false,
-  isGlobalTabId: () => false,
-  removeGlobalTab: vi.fn(),
+  getActiveGlobalTabId: () => h.activeGlobal,
+  isGlobalTabDisplayedHere: (id: string) => id === h.activeGlobal,
+  isGlobalTabId: (id: string) => id === 'g_plugin_view_board',
+  isSidebarSessionActive: () => true,
+  setActiveGlobalTabId: (id: string | null) => { h.activeGlobal = id; },
+  removeGlobalTab: () => { h.activeGlobal = null; },
   requestRevealSessionTab: vi.fn(),
   setActiveSidebarSessionId: vi.fn(),
 }));
@@ -58,6 +61,47 @@ import type { SidebarTabWindowAssignmentPayload } from '../../../../shared/sideb
 import type { SecondaryWindowYieldRightSidebarPayload } from '../../../../shared/secondaryWindow';
 
 afterEach(cleanup);
+it('protects the displayed pin after closing Files then Plugin and only closes an empty window', async () => {
+  const sessionId = 'detached-close';
+  const key = 'right-sidebar-pins-v1:' + sessionId;
+  const subscribe = () => () => {};
+  const closeWindow = vi.fn(async () => {});
+  window.electronAPI = { platform: 'darwin', rightSidebarWindow: {
+    getContext: async () => ({ available: true, sessionId }), onContextChanged: subscribe, onTabHandoff: subscribe,
+    rendererReady: async () => {}, presentationReady: async () => {}, onCommand: subscribe,
+    onVisibilityChanged: (listener: typeof h.visibility) => { h.visibility = listener; return () => {}; },
+    close: closeWindow,
+  } } as unknown as Window['electronAPI'];
+  importTabSnapshot({
+    sessionId, persistable: false, activeTabId: 'files',
+    tabs: [{ id: 'browser', kind: 'web-browser', state: null }, { id: 'files', kind: 'file-browser', state: null }],
+  });
+  const pressClose = () => act(async () => { expect(h.closeShortcut?.()).toBe(true); });
+  localStorage.setItem(key, '["browser"]');
+  try {
+    await act(async () => { render(<SidebarWindowLayout />); });
+    await act(async () => { h.visibility?.({ visible: true }); });
+    await pressClose();
+    expect(h.activeGlobal).toBe('g_plugin_view_board');
+    expect(getBucket(sessionId).activeTabId).toBeNull();
+    await pressClose();
+    expect(h.activeGlobal).toBeNull();
+    act(() => h.selection?.('browser'));
+    await pressClose();
+    expect(closeWindow).not.toHaveBeenCalled();
+    expect(getBucket(sessionId).tabs.map((tab) => tab.id)).toEqual(['browser']);
+    localStorage.removeItem(key);
+    await pressClose();
+    expect(getBucket(sessionId).tabs).toHaveLength(0);
+    expect(closeWindow).not.toHaveBeenCalled();
+    await pressClose();
+    expect(closeWindow).toHaveBeenCalledTimes(1);
+  } finally {
+    h.activeGlobal = null;
+    localStorage.removeItem(key);
+  }
+});
+
 it('shows a global page without a task and retains the hidden-window placeholder', async () => {
   const subscribe = () => () => {};
   window.electronAPI = { platform: 'darwin', rightSidebarWindow: {

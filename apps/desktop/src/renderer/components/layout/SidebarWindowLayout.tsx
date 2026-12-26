@@ -1,4 +1,4 @@
-import { isTabPinned } from '@/features/right-sidebar/tabPins';
+import { closeSidebarTabShortcut } from '@/features/right-sidebar/closeSidebarTabShortcut';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PanelRight } from 'lucide-react';
@@ -10,10 +10,10 @@ import { useDeviceLinkRemoteProjects } from '@/features/device-link/useDeviceLin
 import { onRequestRightSidebarVisibility } from '@/features/right-sidebar/lib/sidebarCommands';
 import { executeSidebarCommand } from '@/features/right-sidebar/lib/executeSidebarCommand';
 import { mergeSidebarWindowBack } from '@/features/right-sidebar/lib/mergeSidebarWindowBack';
-import { closeTab, getBucket, getTabSnapshot, importTabSnapshot } from '@/features/right-sidebar/store';
+import { getBucket, getTabSnapshot, importTabSnapshot } from '@/features/right-sidebar/store';
 import { browserWebviewPool } from '@/features/right-sidebar/lib/browserWebviewPool';
 import { markPtyDetached } from '@/features/right-sidebar/plugins/terminal/lib/xtermEntries';
-import { getActiveGlobalTabId, getGlobalTabs, isGlobalTabDisplayedHere, removeGlobalTab, setActiveSidebarSessionId, type PluginViewTabState } from '@/features/right-sidebar/globalTabs';
+import { getGlobalTabs, setActiveSidebarSessionId, type PluginViewTabState } from '@/features/right-sidebar/globalTabs';
 import { WindowControls } from '@/components/title-bar/WindowControls';
 import { ChromeIconButton } from '@/components/title-bar/ChromeIconButton';
 import { readPluginUiEntries, PluginUiSlotControls } from '@/cindy-brain/PluginUiContributions';
@@ -58,7 +58,9 @@ export function SidebarWindowLayout() {
     setContextState(next);
   }, []);
   const [activeNamedView, setActiveNamedView] = useState(false);
+  const displayedTabRef = useRef<string | null>(null);
   const handleActiveTabChange = useCallback((id: string | null) => {
+    displayedTabRef.current = id;
     setActiveNamedView(getGlobalTabs().some(tab => tab.id === id &&
       Boolean((tab.state as PluginViewTabState | null)?.resourceViewId)));
   }, []);
@@ -218,19 +220,9 @@ export function SidebarWindowLayout() {
   useCloseShortcutShellOwner();
   useAppShortcut('close-tab-or-window', () => {
     if (interactiveSessionId) {
-      const activeGlobalId = getActiveGlobalTabId();
-      if (activeGlobalId && isGlobalTabDisplayedHere(activeGlobalId)) {
-        removeGlobalTab(activeGlobalId);
-        return true;
-      }
-      const bucket = getBucket(interactiveSessionId);
-      if (bucket.activeTabId) {
-        if (isTabPinned(interactiveSessionId, bucket.activeTabId)) return true;
-        void closeTab(interactiveSessionId, bucket.activeTabId).catch((err) => {
-          log.warn('close tab via shortcut failed', err);
-        });
-        return true;
-      }
+      if (closeSidebarTabShortcut(interactiveSessionId, displayedTabRef.current, (err) => {
+        log.warn('close tab via shortcut failed', err);
+      })) return true;
     }
     void window.electronAPI.rightSidebarWindow.close().catch((err) => {
       log.warn('close window via shortcut failed', err);

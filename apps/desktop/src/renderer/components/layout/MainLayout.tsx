@@ -1,4 +1,4 @@
-import { isTabPinned } from '@/features/right-sidebar/tabPins';
+import { closeSidebarTabShortcut } from '@/features/right-sidebar/closeSidebarTabShortcut';
 import { CHROME_ACTIONS_MAC_RIGHT_EDGE } from './chromeActionsGeometry';
 import { useRightSidebarMaximizeEscape } from './useRightSidebarMaximizeEscape';
 import { useRememberedPluginMaximize } from './useRememberedPluginMaximize';
@@ -116,9 +116,6 @@ import { browserWebviewPool } from '@/features/right-sidebar/lib/browserWebviewP
 import { releaseBrowserTabHost, trackTabHandoff } from '@/features/right-sidebar/lib/tabHosting';
 import {
   findGlobalTab,
-  getActiveGlobalTabId,
-  isGlobalTabDisplayedHere,
-  removeGlobalTab,
   rememberPluginWindowPlacement,
   setActiveGlobalTabId,
   setActiveSidebarSessionId,
@@ -2102,6 +2099,7 @@ function MainLayoutContent() {
       window.removeEventListener('wheel', handler, { capture: true } as EventListenerOptions);
     };
   }, []);
+  const rightSidebarActiveTabRef = useRef<{ sessionId: string | null; tabId: string | null }>(null);
   useCloseShortcutShellOwner();
   useAppShortcut('close-tab-or-window', () => {
     const sessionId = rightSidebarSessionId;
@@ -2111,19 +2109,11 @@ function MainLayoutContent() {
         ? Boolean(activeEl.closest(RSB_TERRITORY_SELECTOR))
         : lastInteractionInRsbRef.current;
     if (sessionId && !rsbDetached && !isRightSidebarCollapsed && userInRsb) {
-      const activeGlobalId = getActiveGlobalTabId();
-      if (activeGlobalId && isGlobalTabDisplayedHere(activeGlobalId)) {
-        removeGlobalTab(activeGlobalId);
-        return true;
-      }
-      const bucket = getBucket(sessionId);
-      if (bucket.activeTabId) {
-        if (isTabPinned(sessionId, bucket.activeTabId)) return true;
-        void closeTab(sessionId, bucket.activeTabId).catch((err) => {
-          applicationMenuLog.warn('close sidebar tab via shortcut failed', err);
-        });
-        return true;
-      }
+      const active = rightSidebarActiveTabRef.current;
+      const displayed = active?.sessionId === sessionId ? active.tabId : null;
+      if (closeSidebarTabShortcut(sessionId, displayed, (err) => {
+        applicationMenuLog.warn('close sidebar tab via shortcut failed', err);
+      })) return true;
     }
     if (!isMac) return false;
     window.electronAPI.windowCloseSelf();
@@ -2162,7 +2152,6 @@ function MainLayoutContent() {
   const { settings: pluginSettings, sidebarSections: pluginSidebarSections,
     titlebarEntries: pluginTitlebarEntries, onGhostsChanged: handleInstalledGhostsChange } = usePluginUiWindowCandidates();
   const rightSidebarCollapsedListenersRef = useRef(new Set<() => void>());
-  const rightSidebarActiveTabRef = useRef<{ sessionId: string | null; tabId: string | null }>(null);
   const rightSidebarActiveTabListeners = useRef(new Set<() => void>());
   const handleRightSidebarActiveTabChange = useStableCallback((tabId: string | null) => {
     const sessionId = rightSidebarSessionId;

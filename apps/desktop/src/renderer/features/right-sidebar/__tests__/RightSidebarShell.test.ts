@@ -88,6 +88,7 @@ import {
   type SidebarVisibilityRequestOptions,
 } from '../lib/sidebarCommands';
 import { _resetStore, addTab, closeTab, getBucket, setActiveTab } from '../store';
+import { closeSidebarTabShortcut } from '../closeSidebarTabShortcut';
 import {
   __resetSidebarTabWindowsStateForTest,
   __setSidebarTabWindowsStateForTest,
@@ -468,6 +469,9 @@ describe('RightSidebarShell empty state', () => {
     ];
     const plugin = addGlobalPluginTab('alpha')!;
     const sessionId = 'global-close';
+    let displayed: string | null = null;
+    const onError = vi.fn();
+    const pressClose = () => closeSidebarTabShortcut(sessionId, displayed, onError);
     tabsIpc.list.mockResolvedValueOnce({
       tabs: [
         { id: 'files', kind: 'file-browser', state: null },
@@ -477,6 +481,7 @@ describe('RightSidebarShell empty state', () => {
     });
     render(createElement(RightSidebarShell, {
       sessionId, workdir: '/tmp/repo', remoteHostId: null, deviceLinkDeviceId: null, isMac: true, unifiedTopbar: true,
+      onActiveTabChange: (id: string | null) => { displayed = id; },
     }));
     const strip = await screen.findByTestId('right-sidebar-tab-strip');
     const order = () => Array.from(strip.querySelectorAll<HTMLElement>('[data-tab-pill]'), (el) => el.dataset.tabPill);
@@ -487,6 +492,18 @@ describe('RightSidebarShell empty state', () => {
     fireEvent.click(strip.querySelector('[data-tab-pill="files"] [aria-label="rightSidebar.tabs.tabCloseAria"]')!);
     await waitFor(() => expect(getActiveGlobalTabId()).toBe(plugin.id));
     expect(getBucket(sessionId).activeTabId).toBeNull();
+    await act(async () => { expect(pressClose()).toBe(true); });
+    await waitFor(() => expect(displayed).toBe('browser'));
+    expect(getActiveGlobalTabId()).toBeNull();
+    expect(getBucket(sessionId).activeTabId).toBeNull();
+    expect(pressClose()).toBe(true);
+    expect(tabsIpc.close).not.toHaveBeenCalledWith({ id: 'browser' });
+    expect(order()).toEqual(['browser']);
+    fireEvent.click(screen.getByRole('button', { name: 'rightSidebar.tabs.unpin' }));
+    await act(async () => { expect(pressClose()).toBe(true); });
+    await waitFor(() => expect(tabsIpc.close).toHaveBeenCalledWith({ id: 'browser' }));
+    expect(pressClose()).toBe(false);
+    expect(onError).not.toHaveBeenCalled();
   });
 
   it('keeps the selected global tab when closing an inactive task tab', async () => {
