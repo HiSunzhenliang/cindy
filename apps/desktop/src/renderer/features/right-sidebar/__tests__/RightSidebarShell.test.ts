@@ -508,6 +508,62 @@ describe('RightSidebarShell empty state', () => {
     expect(onError).not.toHaveBeenCalled();
   });
 
+  it.each(['disabled', 'invalid-active', 'remote', 'popped-out', 'other-group'])(
+    'keeps unavailable task tabs out of close selection and subsequent shortcuts: %s',
+    async (scenario) => {
+      const sessionId = 'task-successor';
+      installedGhostsMock.list = [
+        { manifest: { id: 'disabled', name: 'Local', taskView: { html: 'task.html' } }, enabled: scenario === 'remote' },
+        { manifest: { id: 'alpha', name: 'Alpha', panel: { html: 'a.html' } }, enabled: true },
+      ];
+      const alpha = addGlobalPluginTab('alpha')!;
+      setActiveGlobalTabId(null);
+      if (scenario === 'popped-out') {
+        __setSidebarTabWindowsStateForTest({ hidden: { windowId: 'outside', sessionId, open: true } });
+      }
+      if (scenario === 'other-group') setTabGroup('hidden', 'left');
+      localStorage.setItem('right-sidebar-pins-v1:' + sessionId, '["browser"]');
+      tabsIpc.list.mockResolvedValueOnce({
+        tabs: [
+          { id: 'files', kind: 'file-browser', state: null },
+          { id: 'browser', kind: 'web-browser', state: null },
+          scenario === 'disabled' || scenario === 'invalid-active' || scenario === 'remote'
+            ? { id: 'hidden', kind: 'plugin-task', state: { instanceId: 'disabled' } }
+            : { id: 'hidden', kind: 'web-browser', state: null },
+        ],
+        activeTabId: scenario === 'invalid-active' ? 'hidden' : 'files',
+      });
+      let displayed: string | null = null;
+      render(createElement(RightSidebarShell, {
+        sessionId, workdir: '/tmp/repo', remoteHostId: null, isMac: true, unifiedTopbar: true,
+        deviceLinkDeviceId: scenario === 'remote' ? 'remote-device' : null,
+        onActiveTabChange: (id: string | null) => { displayed = id; },
+      }));
+      await waitFor(() => expect(displayed).toBe('files'));
+      const pressClose = () => closeSidebarTabShortcut(sessionId, displayed, vi.fn());
+      await act(async () => { expect(pressClose()).toBe(true); });
+      expect(tabsIpc.close).toHaveBeenCalledWith({ id: 'files' });
+      expect(getBucket(sessionId).activeTabId).toBeNull();
+      expect(tabsIpc.setActive).toHaveBeenLastCalledWith({ sessionId, id: null });
+      expect(getActiveGlobalTabId()).toBe(alpha.id);
+      expect(displayed).toBe(alpha.id);
+      await act(async () => { expect(pressClose()).toBe(true); });
+      expect(displayed).toBe('browser');
+      expect(pressClose()).toBe(true);
+      expect(tabsIpc.close).toHaveBeenCalledTimes(1);
+      expect(getBucket(sessionId).tabs.map(tab => tab.id)).toEqual(['browser', 'hidden']);
+      if (scenario === 'disabled') {
+        installedGhostsMock.list = [{
+          manifest: { id: 'disabled', name: 'Enabled', taskView: { html: 'task.html' } }, enabled: true,
+        }];
+        localStorage.removeItem('right-sidebar-pins-v1:' + sessionId);
+        await act(async () => { expect(pressClose()).toBe(true); });
+        expect(getBucket(sessionId).activeTabId).toBe('hidden');
+        expect(tabsIpc.setActive).toHaveBeenLastCalledWith({ sessionId, id: 'hidden' });
+      }
+    },
+  );
+
   it.each(['disabled', 'disabled-selected', 'popped-out', 'other-group'])(
     'limits close successors and shortcuts to displayed global tabs: %s',
     async (scenario) => {

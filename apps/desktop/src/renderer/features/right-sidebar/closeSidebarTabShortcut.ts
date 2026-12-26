@@ -1,5 +1,6 @@
 import { getActiveGlobalTabId, removeGlobalTab } from './globalTabs';
-import { getDisplayedGlobalTabs } from './tabAvailability';
+import { DEFAULT_TAB_GROUP } from './tabGroups';
+import { getDisplayedGlobalTabs, getDisplayedSessionTabs } from './tabAvailability';
 import { closeTab, getBucket } from './store';
 import { isTabPinned } from './tabPins';
 
@@ -14,7 +15,8 @@ export function closeSidebarTabShortcut(
     return true;
   }
   const bucket = getBucket(sessionId);
-  const tabId = bucket.activeTabId ?? bucket.tabs.find((tab) => tab.id === displayedTabId)?.id;
+  const tabs = getDisplayedSessionTabs(sessionId, bucket.tabs, DEFAULT_TAB_GROUP);
+  const tabId = tabs.find(tab => tab.id === displayedTabId)?.id ?? tabs.find(tab => tab.id === bucket.activeTabId)?.id;
   if (!tabId) return false;
   if (!isTabPinned(sessionId, tabId)) void closeTab(sessionId, tabId).catch(onError);
   return true;

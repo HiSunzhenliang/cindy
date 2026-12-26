@@ -11,6 +11,7 @@ vi.mock('react-i18next', async (importOriginal) => ({
 
 vi.mock('@/cindy-brain/useInstalledGhosts', () => ({
   useInstalledGhosts: () => [],
+  readInstalledGhostsSnapshot: () => [],
 }));
 
 vi.mock('@/features/bots/botStore', () => ({

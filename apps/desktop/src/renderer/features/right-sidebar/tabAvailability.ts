@@ -105,13 +105,41 @@ export function projectAvailableTabs(
   };
 }
 
+type SidebarContext = Pick<TabAvailabilityInput, 'remoteHostId' | 'deviceLinkDeviceId' | 'subagentsAvailable'>;
+
+let currentShell: { sessionId: string; context: SidebarContext } | undefined;
+
+export function bindSidebarContext(sessionId: string, context: SidebarContext) {
+  const shell = { sessionId, context };
+  currentShell = shell;
+  return () => {
+    if (currentShell === shell) currentShell = undefined;
+  };
+}
+
+export function currentTabAvailabilities(context?: SidebarContext) {
+  return buildTabAvailabilities({
+    installedGhosts: readInstalledGhostsSnapshot(),
+    remoteHostId: null,
+    deviceLinkDeviceId: null,
+    ...context,
+  });
+}
+
+function inCurrentStrip(tabId: string, group: TabGroupId): boolean {
+  return isTabHostedHere(tabId) && (isSidebarTabWindow() || getTabGroup(tabId) === group);
+}
+
+export function getDisplayedSessionTabs(sessionId: string, tabs: readonly TabState[], group: TabGroupId) {
+  const local = tabs.filter(tab => inCurrentStrip(tab.id, group));
+  const context = currentShell?.sessionId === sessionId ? currentShell.context : undefined;
+  return projectAvailableTabs(local, null, currentTabAvailabilities(context).session).tabs;
+}
+
 export function getDisplayedGlobalTabs(groupId: TabGroupId = DEFAULT_TAB_GROUP): readonly TabState[] {
-  const solo = isSidebarTabWindow();
-  const tabs = getGlobalTabs().filter((tab) =>
-    isTabHostedHere(tab.id) && (solo || getTabGroup(tab.id) === groupId),
-  );
+  const tabs = getGlobalTabs().filter(tab => inCurrentStrip(tab.id, groupId));
   if (!tabs.length) return tabs;
-  const { global } = buildTabAvailabilities({ installedGhosts: readInstalledGhostsSnapshot(), remoteHostId: null });
+  const { global } = currentTabAvailabilities();
   return projectAvailableTabs(tabs, null, global).tabs;
 }
 

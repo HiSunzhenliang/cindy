@@ -12,9 +12,9 @@ import { closeNativePopupForTab } from './lib/nativePopupTabs';
 import { isTabHostedHere } from './lib/tabHosting';
 import { isSidebarTabWindow } from '@/lib/sidebarTabWindow';
 import { isTabPoppedOut } from '@/lib/sidebarTabWindowState';
-import { clearTabGroup, getTabGroup, getTabGroupAssignments, setTabGroup, tabGroupOf, type TabGroupId } from './tabGroups';
+import { clearTabGroup, getTabGroup, setTabGroup, type TabGroupId } from './tabGroups';
 import { getActiveGlobalTabId, isSidebarSessionActive, setActiveGlobalTabId } from './globalTabs';
-import { getDisplayedGlobalTabs } from './tabAvailability';
+import { getDisplayedGlobalTabs, getDisplayedSessionTabs } from './tabAvailability';
 import { tabStripOrder } from './tabPins';
 import type { TabKindId, TabState } from './types';
 import type { RsbWindowTabSnapshot } from '../../../shared/rightSidebarWindow';
@@ -534,7 +534,8 @@ export async function refreshSessionFromDb(
   if (activeTabId !== null && !merged.some((tab) => tab.id === activeTabId)) {
     const remaining = new Set(merged.map((tab) => tab.id));
     const previousStrip = current.tabs.filter((tab) => tab.id === activeTabId || remaining.has(tab.id));
-    activeTabId = activeNeighborAfterClose(sessionId, previousStrip, activeTabId) ?? merged[0]?.id ?? null;
+    activeTabId = activeNeighborAfterClose(sessionId, previousStrip, activeTabId)
+      ?? getDisplayedSessionTabs(sessionId, merged, getTabGroup(activeTabId))[0]?.id ?? null;
   }
   for (const tab of removed) forgetClosedTab(sessionId, tab.id, tab.kind);
   if (activeTabId === current.activeTabId && tabsEqual(current.tabs, merged)) return;
@@ -842,14 +843,10 @@ function activeNeighborAfterClose(
   tabs: readonly TabState[],
   tabId: string,
   globalTabs: readonly TabState[] = [],
+  displayed = getDisplayedSessionTabs(sessionId, tabs, getTabGroup(tabId)),
 ) {
-  const groups = getTabGroupAssignments();
-  const group = tabGroupOf(groups, tabId);
-  const solo = isSidebarTabWindow();
-  const ordered = tabStripOrder(sessionId, tabs, globalTabs);
-  const hosted = ordered.filter((tab) => tab.id === tabId || isTabHostedHere(tab.id));
-  const local = solo ? hosted : hosted.filter((tab) => tabGroupOf(groups, tab.id) === group);
-  const strip = local.length > 1 ? local : hosted;
+  const ids = new Set(displayed.map(tab => tab.id));
+  const strip = tabStripOrder(sessionId, tabs.filter(tab => tab.id === tabId || ids.has(tab.id)), globalTabs);
   const index = strip.findIndex((tab) => tab.id === tabId);
   if (index < 0) return null;
   return strip[index + 1]?.id ?? strip[index - 1]?.id ?? null;
@@ -905,11 +902,17 @@ export async function closeTab(
     let nextActiveId = prev.activeTabId;
     let chosenGlobalSuccessor: string | null = null;
     let previousGlobalTabId: string | null = null;
-    if (tabId === prev.activeTabId) {
+    const group = getTabGroup(tabId);
+    const displayed = getDisplayedSessionTabs(sessionId, prev.tabs, group);
+    const closingFallback = displayed[0]?.id === tabId && (prev.activeTabId === null ||
+      (getTabGroup(prev.activeTabId) === group && !displayed.some(tab => tab.id === prev.activeTabId)));
+    if (tabId === prev.activeTabId || closingFallback) {
       const activeGlobalId = getActiveGlobalTabId();
-      const visibleGlobals = isSidebarSessionActive(sessionId) ? getDisplayedGlobalTabs(getTabGroup(tabId)) : [];
+      const visibleGlobals = prev.activeTabId && isSidebarSessionActive(sessionId)
+        ? getDisplayedGlobalTabs(group)
+        : [];
       const candidates = visibleGlobals.some((tab) => tab.id === activeGlobalId) ? [] : visibleGlobals;
-      const neighborId = activeNeighborAfterClose(sessionId, prev.tabs, tabId, candidates);
+      const neighborId = activeNeighborAfterClose(sessionId, prev.tabs, tabId, candidates, displayed);
       if (neighborId && candidates.some((tab) => tab.id === neighborId)) {
         nextActiveId = null;
         chosenGlobalSuccessor = neighborId;
@@ -988,7 +991,9 @@ export async function closeTab(
         const restored = [...now.tabs];
         restored.splice(Math.min(idx, restored.length), 0, prev.tabs[idx]);
         const activeTabId =
-          prev.activeTabId === tabId && now.activeTabId === nextActiveId ? tabId : now.activeTabId;
+          (prev.activeTabId === tabId || closingFallback) && now.activeTabId === nextActiveId
+            ? prev.activeTabId
+            : now.activeTabId;
         setBucket(sessionId, { tabs: restored, activeTabId });
       }
       throw err;

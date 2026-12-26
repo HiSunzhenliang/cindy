@@ -5,6 +5,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -68,6 +69,7 @@ import {
   useGlobalTabs,
 } from './globalTabs';
 import {
+  bindSidebarContext,
   buildTabAvailabilities,
   mergeAvailableTabOrder,
   projectAvailableTabs,
@@ -224,6 +226,11 @@ export const RightSidebarShell = memo(function RightSidebarShell({
       log.error('ensureHydrated failed', { sessionId, err });
     });
   }, [isPrimaryGroup, sessionId, shellVisible, soloMode]);
+
+  useLayoutEffect(() => {
+    if (!sessionId || (!isPrimaryGroup && !soloMode)) return;
+    return bindSidebarContext(sessionId, { remoteHostId, deviceLinkDeviceId, subagentsAvailable });
+  }, [deviceLinkDeviceId, isPrimaryGroup, remoteHostId, sessionId, soloMode, subagentsAvailable]);
 
   const availabilities = useMemo(
     () =>
