@@ -97,6 +97,8 @@ import {
   __resetGlobalTabsForTest,
   addGlobalPluginTab,
   getActiveGlobalTabId,
+  getGlobalTabs,
+  setActiveGlobalTabId,
   requestRevealSessionTab,
 } from '../globalTabs';
 import { __resetTabGroupsForTest, getTabGroup, setTabGroup } from '../tabGroups';
@@ -505,6 +507,52 @@ describe('RightSidebarShell empty state', () => {
     expect(pressClose()).toBe(false);
     expect(onError).not.toHaveBeenCalled();
   });
+
+  it.each(['disabled', 'disabled-selected', 'popped-out', 'other-group'])(
+    'limits close successors and shortcuts to displayed global tabs: %s',
+    async (scenario) => {
+      const sessionId = 'visible-successor';
+      const disabled = scenario.startsWith('disabled');
+      installedGhostsMock.list = [
+        { manifest: { id: 'alpha', name: 'Alpha', panel: { html: 'a.html' } }, enabled: true },
+        { manifest: { id: 'beta', name: 'Beta', panel: { html: 'b.html' } }, enabled: !disabled },
+      ];
+      const alpha = disabled ? null : addGlobalPluginTab('alpha')!;
+      const beta = addGlobalPluginTab('beta')!;
+      if (scenario === 'popped-out') {
+        __setSidebarTabWindowsStateForTest({ [beta.id]: { windowId: 'beta-window', sessionId, open: true } });
+      }
+      if (scenario === 'other-group') setTabGroup(beta.id, 'left');
+      if (scenario !== 'disabled') setActiveGlobalTabId(beta.id);
+      localStorage.setItem('right-sidebar-pins-v1:' + sessionId, '["browser"]');
+      tabsIpc.list.mockResolvedValueOnce({
+        tabs: [
+          { id: 'browser', kind: 'web-browser', state: null },
+          { id: 'files', kind: 'file-browser', state: null },
+        ],
+        activeTabId: 'files',
+      });
+      let displayed: string | null = null;
+      render(createElement(RightSidebarShell, {
+        sessionId, workdir: '/tmp/repo', remoteHostId: null, deviceLinkDeviceId: null, isMac: true, unifiedTopbar: true,
+        onActiveTabChange: (id: string | null) => { displayed = id; },
+      }));
+      const strip = await screen.findByTestId('right-sidebar-tab-strip');
+      await waitFor(() => expect(displayed).toBe('files'));
+      expect(Array.from(strip.querySelectorAll<HTMLElement>('[data-tab-pill]'), el => el.dataset.tabPill))
+        .toEqual(alpha ? ['browser', alpha.id, 'files'] : ['browser', 'files']);
+      const pressClose = () => closeSidebarTabShortcut(sessionId, displayed, vi.fn());
+      await act(async () => { expect(pressClose()).toBe(true); });
+      expect(tabsIpc.close).toHaveBeenCalledWith({ id: 'files' });
+      expect(getBucket(sessionId).activeTabId).toBe(alpha ? null : 'browser');
+      expect(displayed).toBe(alpha?.id ?? 'browser');
+      if (alpha) expect(getActiveGlobalTabId()).toBe(alpha.id);
+      await act(async () => { expect(pressClose()).toBe(true); });
+      expect(getGlobalTabs().map(tab => tab.id)).toEqual([beta.id]);
+      expect(getBucket(sessionId).tabs.map(tab => tab.id)).toEqual(['browser']);
+      expect(tabsIpc.close).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('keeps the selected global tab when closing an inactive task tab', async () => {
     installedGhostsMock.list = [

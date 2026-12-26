@@ -3,7 +3,11 @@ import { getApprovedGhostHostUi } from '../../../shared/ghost';
 import { CINDY_MAKE_ENABLED } from '@cindy/maker-shared/cindy-make-feature';
 import { FEATURE_RETIREMENTS } from '../../../shared/featureRetirements';
 import { installedGhostStoragePart } from '../../../shared/pluginIdentity';
-import { isGlobalTabCapableGhost, type PluginViewTabState } from './globalTabs';
+import { readInstalledGhostsSnapshot } from '@/cindy-brain/useInstalledGhosts';
+import { isSidebarTabWindow } from '@/lib/sidebarTabWindow';
+import { getGlobalTabs, isGlobalTabCapableGhost, type PluginViewTabState } from './globalTabs';
+import { isTabHostedHere } from './lib/tabHosting';
+import { DEFAULT_TAB_GROUP, getTabGroup, type TabGroupId } from './tabGroups';
 import type { TabState } from './types';
 
 export interface RightSidebarTabAvailability {
@@ -99,6 +103,16 @@ export function projectAvailableTabs(
       ? activeTabId
       : (visibleTabs[0]?.id ?? null),
   };
+}
+
+export function getDisplayedGlobalTabs(groupId: TabGroupId = DEFAULT_TAB_GROUP): readonly TabState[] {
+  const solo = isSidebarTabWindow();
+  const tabs = getGlobalTabs().filter((tab) =>
+    isTabHostedHere(tab.id) && (solo || getTabGroup(tab.id) === groupId),
+  );
+  if (!tabs.length) return tabs;
+  const { global } = buildTabAvailabilities({ installedGhosts: readInstalledGhostsSnapshot(), remoteHostId: null });
+  return projectAvailableTabs(tabs, null, global).tabs;
 }
 
 export function mergeAvailableTabOrder(

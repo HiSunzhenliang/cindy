@@ -1,4 +1,5 @@
-import { getActiveGlobalTabId, isGlobalTabDisplayedHere, removeGlobalTab } from './globalTabs';
+import { getActiveGlobalTabId, removeGlobalTab } from './globalTabs';
+import { getDisplayedGlobalTabs } from './tabAvailability';
 import { closeTab, getBucket } from './store';
 import { isTabPinned } from './tabPins';
 
@@ -8,7 +9,7 @@ export function closeSidebarTabShortcut(
   onError: (error: unknown) => void,
 ): boolean {
   const globalId = getActiveGlobalTabId();
-  if (globalId && isGlobalTabDisplayedHere(globalId)) {
+  if (globalId && getDisplayedGlobalTabs().some((tab) => tab.id === globalId)) {
     removeGlobalTab(globalId);
     return true;
   }

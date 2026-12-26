@@ -12,8 +12,9 @@ import { closeNativePopupForTab } from './lib/nativePopupTabs';
 import { isTabHostedHere } from './lib/tabHosting';
 import { isSidebarTabWindow } from '@/lib/sidebarTabWindow';
 import { isTabPoppedOut } from '@/lib/sidebarTabWindowState';
-import { clearTabGroup, getTabGroupAssignments, setTabGroup, tabGroupOf, type TabGroupId } from './tabGroups';
-import { getActiveGlobalTabId, getGlobalTabs, isGlobalTabId, isSidebarSessionActive, setActiveGlobalTabId } from './globalTabs';
+import { clearTabGroup, getTabGroup, getTabGroupAssignments, setTabGroup, tabGroupOf, type TabGroupId } from './tabGroups';
+import { getActiveGlobalTabId, isSidebarSessionActive, setActiveGlobalTabId } from './globalTabs';
+import { getDisplayedGlobalTabs } from './tabAvailability';
 import { tabStripOrder } from './tabPins';
 import type { TabKindId, TabState } from './types';
 import type { RsbWindowTabSnapshot } from '../../../shared/rightSidebarWindow';
@@ -840,12 +841,12 @@ function activeNeighborAfterClose(
   sessionId: string,
   tabs: readonly TabState[],
   tabId: string,
-  includeGlobalTabs = false,
+  globalTabs: readonly TabState[] = [],
 ) {
   const groups = getTabGroupAssignments();
   const group = tabGroupOf(groups, tabId);
   const solo = isSidebarTabWindow();
-  const ordered = tabStripOrder(sessionId, tabs, includeGlobalTabs ? getGlobalTabs() : []);
+  const ordered = tabStripOrder(sessionId, tabs, globalTabs);
   const hosted = ordered.filter((tab) => tab.id === tabId || isTabHostedHere(tab.id));
   const local = solo ? hosted : hosted.filter((tab) => tabGroupOf(groups, tab.id) === group);
   const strip = local.length > 1 ? local : hosted;
@@ -905,17 +906,11 @@ export async function closeTab(
     let chosenGlobalSuccessor: string | null = null;
     let previousGlobalTabId: string | null = null;
     if (tabId === prev.activeTabId) {
-      const sessionActive = isSidebarSessionActive(sessionId);
       const activeGlobalId = getActiveGlobalTabId();
-      const globalDisplayed =
-        sessionActive && activeGlobalId !== null && isGlobalTabId(activeGlobalId);
-      const neighborId = activeNeighborAfterClose(
-        sessionId,
-        prev.tabs,
-        tabId,
-        sessionActive && !globalDisplayed,
-      );
-      if (sessionActive && !globalDisplayed && neighborId && isGlobalTabId(neighborId)) {
+      const visibleGlobals = isSidebarSessionActive(sessionId) ? getDisplayedGlobalTabs(getTabGroup(tabId)) : [];
+      const candidates = visibleGlobals.some((tab) => tab.id === activeGlobalId) ? [] : visibleGlobals;
+      const neighborId = activeNeighborAfterClose(sessionId, prev.tabs, tabId, candidates);
+      if (neighborId && candidates.some((tab) => tab.id === neighborId)) {
         nextActiveId = null;
         chosenGlobalSuccessor = neighborId;
         previousGlobalTabId = activeGlobalId;

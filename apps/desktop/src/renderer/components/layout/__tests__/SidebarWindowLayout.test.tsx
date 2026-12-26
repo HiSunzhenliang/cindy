@@ -26,13 +26,21 @@ vi.mock('@/features/right-sidebar/globalTabs', () => ({
   ],
   findGlobalTab: () => undefined,
   getActiveGlobalTabId: () => h.activeGlobal,
-  isGlobalTabDisplayedHere: (id: string) => id === h.activeGlobal,
   isGlobalTabId: (id: string) => id === 'g_plugin_view_board',
   isSidebarSessionActive: () => true,
   setActiveGlobalTabId: (id: string | null) => { h.activeGlobal = id; },
   removeGlobalTab: () => { h.activeGlobal = null; },
   requestRevealSessionTab: vi.fn(),
   setActiveSidebarSessionId: vi.fn(),
+}));
+vi.mock('@/cindy-brain/useInstalledGhosts', () => ({
+  readInstalledGhostsSnapshot: () => [{
+    enabled: true, approval: { state: 'approved' },
+    manifest: { id: 'board', name: 'Board', mcpApps: {
+      ui: { resources: [{ uri: 'ui://board', file: 'board.html' }], tools: {} },
+      host: { views: [{ id: 'board', title: 'Board', resourceUri: 'ui://board', scope: 'global' }] },
+    } },
+  }],
 }));
 vi.mock('@/features/device-link/useDeviceLinkRemoteProjects', () => ({ useDeviceLinkRemoteProjects() {} }));
 vi.mock('@/cindy-brain/ghostPanels', () => ({ ensureGhostPanelsRegistered() {}, useGhostPanelsSync() {} }));
